@@ -54,13 +54,21 @@ These three values are not secrets: every visitor's browser receives them. The A
 
 ### Optional: "Open with" from Drive
 
-The app understands Drive's "Open with" hand-off (`?state=...`). To appear in Drive's right-click **Open with** menu, enable it under *Google Drive API → Drive UI integration* in the console:
+You can add the viewer to Drive's right-click **Open with** menu.
 
-- Open URL: `https://odedfos.github.io/drive-safe-viewer-for-web/index.html`
-- Default MIME types: `text/html`, `text/markdown`, `text/x-markdown`
-- Default file extensions: `html`, `htm`, `md`, `markdown`
+1. **Register the app with Drive.** In the Cloud console, open *APIs & Services → Enabled APIs → Google Drive API*, then the **Drive UI integration** tab:
+   - Application name: `Drive Safe Viewer`, plus a short and long description.
+   - Application icons: upload the PNGs from [`drive-icons/`](drive-icons).
+   - OAuth client ID: the same client as in `config.js`.
+   - Open URL: `https://odedfos.github.io/drive-safe-viewer-for-web/index.html`
+   - Default MIME types: `text/html`, `text/markdown`, `text/x-markdown`
+   - Default file extensions: `html`, `htm`, `md`, `markdown`
+   - Leave "Creating files" and "Importing" off, then save.
+2. **Add the install permission to the consent screen.** Under *Google Auth Platform → Data access*, add `https://www.googleapis.com/auth/drive.install`. It only lets the app list itself in Drive's menus. It grants no access to files.
+3. **Install it for your account.** On the viewer, click **Add to Drive's "Open with" menu** at the bottom and approve. Each person who wants the menu entry does this once.
+4. In Drive, right-click an HTML or Markdown file and choose **Open with → Drive Safe Viewer**. The viewer opens and asks you to sign in, then shows the file. Reload Drive if the entry isn't there yet.
 
-Google may also require the app to be installed through the Google Workspace Marketplace before it shows up in the menu, and the rules for personal accounts aren't clear. The file picker works without any of this.
+Files opened this way are covered by `drive.file` too, so the app still sees only what you open with it.
 
 ## Run it locally
 

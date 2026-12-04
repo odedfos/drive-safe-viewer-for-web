@@ -1,8 +1,11 @@
 import { CONFIG } from './config.js';
 import { buildDocument, detectKind, looksBinary, sandboxFlags } from './render.js';
 
-// The only permission this app ever asks for: files the user picks or opens with it.
+// The permission this app uses: files the user picks or opens with it.
 const SCOPE = 'https://www.googleapis.com/auth/drive.file';
+// Asked for only when you click "Add to Drive's Open with menu". It lets the
+// app list itself in Drive's menus; it gives no access to any file.
+const INSTALL_SCOPE = 'https://www.googleapis.com/auth/drive.install';
 const DRIVE_API = 'https://www.googleapis.com/drive/v3/files/';
 const MAX_BYTES = 20 * 1024 * 1024;
 const FILE_ID = /^[A-Za-z0-9_-]{10,200}$/;
@@ -13,6 +16,8 @@ const ui = {
   localFile: $('local-file'),
   account: $('account'),
   signOut: $('sign-out'),
+  addToDrive: $('add-to-drive'),
+  addToDriveSep: $('add-to-drive-sep'),
   fileBar: $('file-bar'),
   fileName: $('file-name'),
   fileKind: $('file-kind'),
@@ -38,6 +43,7 @@ let token = null;
 let tokenExpiresAt = 0;
 let tokenClient = null;
 let tokenWaiters = [];
+let installGranted = false;
 
 let current = null; // { name, kind, text, source: 'drive'|'local', webViewLink }
 let view = 'rendered';
@@ -114,6 +120,7 @@ function onToken(resp) {
     waiters.forEach((w) => w.reject(new Error('Drive access was not granted.')));
     return;
   }
+  installGranted = window.google.accounts.oauth2.hasGrantedAllScopes(resp, INSTALL_SCOPE);
   token = resp.access_token;
   // Refresh a minute early.
   tokenExpiresAt = Date.now() + (Number(resp.expires_in) || 3600) * 1000 - 60_000;
@@ -143,6 +150,24 @@ function getToken() {
     tokenWaiters.push({ resolve, reject });
     if (tokenWaiters.length === 1) tokenClient.requestAccessToken();
   });
+}
+
+/** One-time: let the app appear in Drive's "Open with" menu. Call from a click. */
+function addToDrive() {
+  if (!tokenClient) {
+    showNotice('Google sign-in is still loading. Try again in a moment.', 'error');
+    return;
+  }
+  new Promise((resolve, reject) => {
+    tokenWaiters.push({ resolve, reject });
+    tokenClient.requestAccessToken({ scope: `${SCOPE} ${INSTALL_SCOPE}` });
+  }).then(() => {
+    if (installGranted) {
+      showNotice('Added. In Google Drive, right-click an HTML or Markdown file and choose Open with → Drive Safe Viewer. (Reload Drive if it isn\'t there yet.)');
+    } else {
+      showNotice('Drive didn\'t grant the "Open with" permission, so the app wasn\'t added.', 'error');
+    }
+  }, (err) => showNotice(err.message, 'error'));
 }
 
 function signOut() {
@@ -394,6 +419,7 @@ ui.openDrive.addEventListener('click', () => {
 });
 
 ui.signOut.addEventListener('click', signOut);
+ui.addToDrive.addEventListener('click', addToDrive);
 
 // Drag and drop a local file anywhere on the page.
 document.addEventListener('dragover', (e) => { e.preventDefault(); });
@@ -425,6 +451,8 @@ if (!driveConfigured) {
   ui.setupHint.hidden = false;
   ui.openDrive.classList.remove('primary');
 } else {
+  ui.addToDrive.hidden = false;
+  ui.addToDriveSep.hidden = false;
   loadGoogle().catch(() => showNotice('Couldn\'t load Google sign-in. Check your connection or content blockers.', 'error'));
   const pendingId = fileIdFromUrl();
   if (pendingId) {

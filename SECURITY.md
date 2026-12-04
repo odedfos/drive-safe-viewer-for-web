@@ -4,7 +4,8 @@ The viewer has two jobs: get a file from Drive while seeing as little of your Dr
 
 ## What the app can access
 
-- **One OAuth scope: `drive.file`.** Google lets the app open only files you pick in the Google Picker, or open with it from Drive's "Open with" menu. It can't list, search, read or change your other files. The scope is requested in `app.js` (`SCOPE`), and nowhere else.
+- **One OAuth scope: `drive.file`.** Google lets the app open only files you pick in the Google Picker, or open with it from Drive's "Open with" menu. It can't list, search, read or change your other files. The scope is requested in `app.js` (`SCOPE`).
+- **Optionally, `drive.install`.** This is requested only when you click *Add to Drive's "Open with" menu*. It lets the app list itself in Drive's menus and grants no access to any file (`INSTALL_SCOPE` in `app.js`).
 - **The token stays in memory.** The access token is held in a JavaScript variable inside the module. It's never written to `localStorage`, `sessionStorage`, cookies or the URL. Closing the tab drops it. **Sign out** revokes it with Google.
 - **No server.** The site is static files. Files travel from `www.googleapis.com` straight to your tab. The viewer has nowhere else to send them, and its CSP (below) doesn't allow sending them anywhere else.
 

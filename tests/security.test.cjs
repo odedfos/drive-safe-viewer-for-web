@@ -47,6 +47,11 @@ before(async () => {
       return;
     }
     res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream' });
+    if (rel === '/config.js') {
+      // Tests never talk to Google: serve an empty config whatever the repo holds.
+      res.end("export const CONFIG = Object.freeze({ clientId: '', apiKey: '', appId: '' });\n");
+      return;
+    }
     if (noCsp && file.endsWith('index.html')) {
       const html = fs.readFileSync(file, 'utf8').replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, '');
       assert.ok(!html.includes('Content-Security-Policy"'), 'test setup: CSP not removed');

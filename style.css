@@ -162,3 +162,8 @@ main { flex: 1; display: flex; min-height: 0; }
   background: var(--panel);
 }
 .foot a { color: inherit; }
+.foot [hidden] { display: none; }
+button.linklike {
+  border: 0; padding: 0; background: none; font-size: inherit;
+  color: inherit; text-decoration: underline; cursor: pointer;
+}
