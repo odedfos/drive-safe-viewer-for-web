@@ -122,13 +122,17 @@ function onToken(resp) {
     return;
   }
   installGranted = window.google.accounts.oauth2.hasGrantedAllScopes(resp, INSTALL_SCOPE);
-  token = resp.access_token;
+  setToken(resp.access_token, resp.expires_in);
+  waiters.forEach((w) => w.resolve(token));
+}
+
+function setToken(accessToken, expiresIn) {
+  token = accessToken;
   // Refresh a minute early.
-  tokenExpiresAt = Date.now() + (Number(resp.expires_in) || 3600) * 1000 - 60_000;
+  tokenExpiresAt = Date.now() + (Number(expiresIn) || 3600) * 1000 - 60_000;
   ui.account.textContent = 'Connected to Drive';
   ui.account.hidden = false;
   ui.signOut.hidden = false;
-  waiters.forEach((w) => w.resolve(token));
 }
 
 function onTokenError(err) {
@@ -149,7 +153,8 @@ function getToken() {
   if (!tokenClient) return Promise.reject(new Error('Google sign-in is still loading. Try again in a moment.'));
   return new Promise((resolve, reject) => {
     tokenWaiters.push({ resolve, reject });
-    if (tokenWaiters.length === 1) tokenClient.requestAccessToken(loginHint ? { hint: loginHint } : {});
+    // prompt '' = ask only if you haven't approved yet; otherwise the pop-up closes by itself.
+    if (tokenWaiters.length === 1) tokenClient.requestAccessToken(loginHint ? { prompt: '', hint: loginHint } : { prompt: '' });
   });
 }
 
@@ -169,6 +174,68 @@ function addToDrive() {
       showNotice('Drive didn\'t grant the "Open with" permission, so the app wasn\'t added.', 'error');
     }
   }, (err) => showNotice(err.message, 'error'));
+}
+
+// ---------- Sign-in without a click, for files opened from Drive ----------
+//
+// Browsers only allow sign-in pop-ups from a click. When Drive opens a file
+// here ("Open with", or a reload), the page instead sends the tab to Google
+// with prompt=none: if you've already approved this app, Google sends it
+// straight back with a token in the URL fragment (never sent to any server),
+// which is read and wiped from the address bar at once. If Google needs you
+// to choose an account or approve, it comes back with an error and the page
+// shows a Sign in button. `state` carries a one-time random value so the page
+// accepts only a token it asked for.
+
+const OAUTH_KEY = 'drive-safe-viewer.oauth';
+
+function redirectUri() {
+  // Must match an "Authorized redirect URI" on the OAuth client exactly.
+  return new URL('index.html', location.href).href.split(/[?#]/)[0];
+}
+
+function silentSignIn(fileId, hint) {
+  const nonce = crypto.randomUUID();
+  sessionStorage.setItem(OAUTH_KEY, JSON.stringify({ nonce, fileId, hint, at: Date.now() }));
+  const params = new URLSearchParams({
+    client_id: CONFIG.clientId,
+    redirect_uri: redirectUri(),
+    response_type: 'token',
+    scope: SCOPE,
+    include_granted_scopes: 'true',
+    prompt: 'none',
+    state: nonce,
+  });
+  if (hint) params.set('login_hint', hint);
+  location.replace(`https://accounts.google.com/o/oauth2/v2/auth?${params}`);
+}
+
+/** If Google just sent us back, take the result and clean the URL. */
+function takeRedirectResult() {
+  const fragment = new URLSearchParams(location.hash.slice(1));
+  if (!fragment.has('access_token') && !fragment.has('error')) return null;
+
+  let saved = null;
+  try { saved = JSON.parse(sessionStorage.getItem(OAUTH_KEY)); } catch { /* ignore */ }
+  sessionStorage.removeItem(OAUTH_KEY);
+  const fileId = saved && FILE_ID.test(saved.fileId) ? saved.fileId : null;
+  // Wipe the token from the address bar before doing anything else.
+  history.replaceState(null, '', fileId ? `${location.pathname}?file=${encodeURIComponent(fileId)}` : location.pathname);
+
+  const result = { fileId, hint: saved && typeof saved.hint === 'string' ? saved.hint : null };
+  if (!saved || fragment.get('state') !== saved.nonce || Date.now() - saved.at > 10 * 60_000) {
+    return { ...result, error: 'state_mismatch' };
+  }
+  if (fragment.has('error')) return { ...result, error: fragment.get('error') };
+  if (!(fragment.get('scope') || '').split(' ').includes(SCOPE)) return { ...result, error: 'scope_not_granted' };
+  return { ...result, accessToken: fragment.get('access_token'), expiresIn: fragment.get('expires_in') };
+}
+
+function offerSignIn(fileId) {
+  showNotice('Sign in to Google to open this file.', 'info', {
+    label: 'Sign in',
+    run: () => getToken().then(() => openDriveFile(fileId), (err) => showNotice(err.message, 'error')),
+  });
 }
 
 function signOut() {
@@ -457,20 +524,34 @@ if (!driveConfigured) {
 } else {
   ui.addToDrive.hidden = false;
   ui.addToDriveSep.hidden = false;
-  loadGoogle().catch(() => showNotice('Couldn\'t load Google sign-in. Check your connection or content blockers.', 'error'));
-  const pending = fileFromUrl();
-  // Drive's "Open with" redirect also carries a one-time authorization code
-  // (?code=...). This app never uses it, but it shouldn't sit in the address
-  // bar or history: keep only the file ID.
-  if (location.search) {
-    history.replaceState(null, '', pending ? `${location.pathname}?file=${encodeURIComponent(pending.id)}` : location.pathname);
-  }
-  if (pending) {
-    // Suggest the account Drive opened the file from.
-    if (pending.userId) loginHint = pending.userId;
-    showNotice('Sign in to Google to open this file.', 'info', {
-      label: 'Sign in',
-      run: () => getToken().then(() => openDriveFile(pending.id), (err) => showNotice(err.message, 'error')),
-    });
+  const startGoogle = () => loadGoogle().catch(
+    () => showNotice('Couldn\'t load Google sign-in. Check your connection or content blockers.', 'error'),
+  );
+
+  const returned = takeRedirectResult();
+  if (returned) {
+    // Back from the no-click sign-in.
+    if (returned.hint) loginHint = returned.hint;
+    startGoogle();
+    if (returned.accessToken) {
+      setToken(returned.accessToken, returned.expiresIn);
+      if (returned.fileId) openDriveFile(returned.fileId);
+    } else if (returned.fileId) {
+      offerSignIn(returned.fileId);
+    }
+  } else {
+    const pending = fileFromUrl();
+    // Drive's "Open with" redirect also carries a one-time authorization code
+    // (?code=...). This app never uses it, but it shouldn't sit in the address
+    // bar or history: keep only the file ID.
+    if (location.search) {
+      history.replaceState(null, '', pending ? `${location.pathname}?file=${encodeURIComponent(pending.id)}` : location.pathname);
+    }
+    if (pending) {
+      // Suggest the account Drive opened the file from, and try to sign in without a click.
+      silentSignIn(pending.id, pending.userId);
+    } else {
+      startGoogle();
+    }
   }
 }
