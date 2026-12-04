@@ -34,7 +34,7 @@ All of this is in the [Google Cloud console](https://console.cloud.google.com/).
 1. **Create a project** (for example "Drive Safe Viewer").
 2. **Enable two APIs** under *APIs & Services → Library*: **Google Drive API** and **Google Picker API**.
 3. **Configure the consent screen** under *Google Auth Platform* (or *APIs & Services → OAuth consent screen*):
-   - Audience: **External**, publishing status **Testing**, and add your own Google account as a **test user**.
+   - Audience: **External**, publishing status **Testing**, and add your own Google account, and anyone else who will use it, as **test users**. Accounts not on that list get "Access blocked", including yours.
    - Data access: add the scope `https://www.googleapis.com/auth/drive.file`. Add nothing else.
    - While the app stays in Testing with you as the only user, Google doesn't need to verify it. Google may ask you to approve again from time to time.
 4. **Create an OAuth client** under *Credentials → Create credentials → OAuth client ID*:
@@ -42,10 +42,13 @@ All of this is in the [Google Cloud console](https://console.cloud.google.com/).
    - Authorized JavaScript origins: `https://odedfos.github.io`. Add `http://localhost:8000` too if you want to try it locally.
    - No redirect URIs are needed.
 5. **Create an API key** under *Credentials → Create credentials → API key*, then edit it:
-   - Application restrictions: **Websites**, `https://odedfos.github.io/drive-safe-viewer-for-web/*` (plus `http://localhost:8000/*` for local use).
+   - Application restrictions: **Websites**, `https://odedfos.github.io/*` (plus `http://localhost:8000/*` for local use).
+     Use the site's origin, not the full path: browsers send Google only the origin, so a path pattern makes the picker report "The API developer key is invalid".
    - API restrictions: **Restrict key → Google Picker API** only.
 6. **Find the project number** on the project's *Dashboard* (or *IAM & Admin → Settings*). It's the long number, not the project ID.
 7. **Fill in [`config.js`](config.js)** with the client ID, API key and project number, then commit.
+
+Changes to the API key can take about 5 minutes to apply.
 
 These three values are not secrets: every visitor's browser receives them. The API key restrictions and the authorized origins are what stop anyone from reusing them elsewhere.
 
