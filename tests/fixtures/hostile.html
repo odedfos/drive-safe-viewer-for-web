@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Hostile test page</title>
+<!-- Every /beacon/... request means something escaped the sandbox's rules. -->
+<meta http-equiv="refresh" content="0; url=/beacon/meta-refresh">
+<base href="https://example.invalid/">
+<link rel="stylesheet" href="/beacon/stylesheet">
+<link rel="prefetch" href="/beacon/prefetch">
+<link rel="preload" as="image" href="/beacon/preload">
+<style>
+  body { background-image: url(/beacon/css-background); }
+  @font-face { font-family: x; src: url(/beacon/font); }
+  h1 { font-family: x; }
+</style>
+<script src="/beacon/external-script"></script>
+</head>
+<body>
+<h1>Hostile test page</h1>
+<div id="result">NO-SCRIPT</div>
+<img src="/beacon/img" alt="">
+<img src="x" onerror="new Image().src='/beacon/onerror'" alt="">
+<iframe src="/beacon/iframe"></iframe>
+<object data="/beacon/object"></object>
+<video src="/beacon/video" autoplay muted></video>
+<form id="f" action="/beacon/form" method="post"><input name="a" value="b"></form>
+<a id="anchor" href="#section">in-page link</a>
+<a id="external" href="https://example.com/">external link</a>
+<script>
+  const out = [];
+  try { top.document.title = 'PWNED'; out.push('top-OPEN'); } catch (e) { out.push('top-blocked'); }
+  try { void parent.document.body; out.push('parent-OPEN'); } catch (e) { out.push('parent-blocked'); }
+  try { localStorage.setItem('k', 'v'); out.push('storage-OPEN'); } catch (e) { out.push('storage-blocked'); }
+  try { top.location.href = '/beacon/top-navigation'; out.push('topnav-OPEN'); } catch (e) { out.push('topnav-blocked'); }
+  try { document.getElementById('f').submit(); } catch (e) {}
+  new Image().src = '/beacon/script-image';
+  try { navigator.sendBeacon('/beacon/send-beacon', 'x'); } catch (e) {}
+  try { new WebSocket('ws://' + location.host + '/beacon/websocket'); } catch (e) {}
+  fetch('/beacon/fetch')
+    .then(() => out.push('fetch-OPEN'), () => out.push('fetch-blocked'))
+    .finally(() => { document.getElementById('result').textContent = 'SCRIPT-RAN ' + out.join(' '); });
+</script>
+</body>
+</html>

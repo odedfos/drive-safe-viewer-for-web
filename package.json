@@ -1,0 +1,12 @@
+{
+  "name": "drive-safe-viewer-for-web",
+  "private": true,
+  "description": "View HTML and Markdown files from Google Drive in a sandbox. Static, client-side, drive.file scope only.",
+  "scripts": {
+    "test": "node --test tests/security.test.cjs",
+    "verify-vendor": "sh scripts/verify-vendor.sh"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}

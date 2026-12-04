@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!--
+  The viewer's own policy. It allows only this site and the Google endpoints
+  needed for sign-in, the file picker and the Drive API. Files are never
+  inserted into this page: they render in frame.html, a separate sandbox.
+-->
+<meta http-equiv="Content-Security-Policy" content="
+  default-src 'none';
+  script-src 'self' https://accounts.google.com/gsi/client https://apis.google.com;
+  style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style;
+  img-src 'self' data:;
+  connect-src https://www.googleapis.com https://accounts.google.com/gsi/;
+  frame-src 'self' https://docs.google.com https://drive.google.com https://accounts.google.com;
+  object-src 'none';
+  base-uri 'none';
+  form-action 'none'">
+<title>Drive Safe Viewer</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script src="vendor/markdown-it-15.0.3/markdown-it.umd.min.js"
+        integrity="sha384-ARStLecQmtLYjBgfD3+w+irhiSoLTnFk/ne6c0gRWQKQtC9791ZLMQ9D3OaBISt3"></script>
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <img src="icon.svg" alt="" width="22" height="22">
+    <span>Drive Safe Viewer</span>
+  </div>
+  <div class="actions">
+    <button id="open-drive" type="button" class="primary">Open from Drive</button>
+    <label class="button" for="local-file">Open local file</label>
+    <input id="local-file" type="file" accept=".md,.markdown,.mdown,.mkd,.html,.htm,.xhtml,.txt,text/markdown,text/html,text/plain" hidden>
+    <span id="account" class="account" hidden></span>
+    <button id="sign-out" type="button" class="quiet" hidden>Sign out</button>
+  </div>
+</header>
+
+<div id="file-bar" class="filebar" hidden>
+  <div class="file-title">
+    <span id="file-name" class="file-name"></span>
+    <span id="file-kind" class="tag"></span>
+  </div>
+  <div class="controls">
+    <div class="segmented" role="group" aria-label="View">
+      <button type="button" data-view="rendered" aria-pressed="true">Rendered</button>
+      <button type="button" data-view="source" aria-pressed="false">Source</button>
+    </div>
+    <label class="toggle"><input id="allow-remote" type="checkbox"> Load remote content</label>
+    <label class="toggle" id="scripts-toggle"><input id="allow-scripts" type="checkbox"> Run scripts</label>
+    <a id="open-in-drive" class="quiet-link" target="_blank" rel="noopener noreferrer" hidden>Open in Drive ↗</a>
+  </div>
+  <div id="safety" class="safety" aria-live="polite"></div>
+</div>
+
+<div id="notice" class="notice" role="status" hidden></div>
+
+<main id="stage">
+  <section id="empty" class="empty">
+    <h1>View HTML and Markdown from Google Drive, safely.</h1>
+    <ul>
+      <li><strong>Only the files you pick.</strong> The app asks Google for the <code>drive.file</code> permission, so it can open only files you choose here. It can't see the rest of your Drive.</li>
+      <li><strong>Nothing leaves your browser.</strong> There is no server. Files go straight from Google to this page.</li>
+      <li><strong>Every file is sandboxed.</strong> Files render in an isolated frame that can't reach this page or your Google sign-in. Scripts and remote images stay off unless you turn them on for that file.</li>
+    </ul>
+    <p class="muted">Local files work too, and need no sign-in.</p>
+    <p id="setup-hint" class="muted" hidden>Drive isn't configured on this copy yet. See <em>Set up Google Cloud</em> in the README, or open a local file.</p>
+  </section>
+  <div id="viewer" class="viewer" hidden></div>
+  <pre id="source" class="source" hidden></pre>
+</main>
+
+<footer class="foot">
+  <a href="https://github.com/odedfos/drive-safe-viewer-for-web" target="_blank" rel="noopener noreferrer">Source code</a>
+  <span>·</span>
+  <a href="https://myaccount.google.com/connections" target="_blank" rel="noopener noreferrer">Review or revoke access</a>
+</footer>
+</body>
+</html>
