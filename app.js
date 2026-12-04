@@ -44,6 +44,7 @@ let tokenExpiresAt = 0;
 let tokenClient = null;
 let tokenWaiters = [];
 let installGranted = false;
+let loginHint = null;
 
 let current = null; // { name, kind, text, source: 'drive'|'local', webViewLink }
 let view = 'rendered';
@@ -148,7 +149,7 @@ function getToken() {
   if (!tokenClient) return Promise.reject(new Error('Google sign-in is still loading. Try again in a moment.'));
   return new Promise((resolve, reject) => {
     tokenWaiters.push({ resolve, reject });
-    if (tokenWaiters.length === 1) tokenClient.requestAccessToken();
+    if (tokenWaiters.length === 1) tokenClient.requestAccessToken(loginHint ? { hint: loginHint } : {});
   });
 }
 
@@ -431,20 +432,23 @@ document.addEventListener('drop', (e) => {
 
 // ---------- Start-up ----------
 
-/** A file ID from "Open with" in Drive (?state=...) or from a reload (?file=...). */
-function fileIdFromUrl() {
+/**
+ * A file from "Open with" in Drive (?state=...) or from a reload (?file=...).
+ * Returns { id, userId } or null.
+ */
+function fileFromUrl() {
   const params = new URLSearchParams(location.search);
   const state = params.get('state');
   if (state) {
     try {
       const parsed = JSON.parse(state);
-      if (parsed && parsed.action === 'open' && Array.isArray(parsed.ids) && typeof parsed.ids[0] === 'string') {
-        return parsed.ids[0];
+      if (parsed && parsed.action === 'open' && Array.isArray(parsed.ids) && FILE_ID.test(parsed.ids[0])) {
+        return { id: parsed.ids[0], userId: typeof parsed.userId === 'string' ? parsed.userId : null };
       }
     } catch { /* ignore malformed state */ }
   }
   const id = params.get('file');
-  return id && FILE_ID.test(id) ? id : null;
+  return id && FILE_ID.test(id) ? { id, userId: null } : null;
 }
 
 if (!driveConfigured) {
@@ -454,11 +458,19 @@ if (!driveConfigured) {
   ui.addToDrive.hidden = false;
   ui.addToDriveSep.hidden = false;
   loadGoogle().catch(() => showNotice('Couldn\'t load Google sign-in. Check your connection or content blockers.', 'error'));
-  const pendingId = fileIdFromUrl();
-  if (pendingId) {
+  const pending = fileFromUrl();
+  // Drive's "Open with" redirect also carries a one-time authorization code
+  // (?code=...). This app never uses it, but it shouldn't sit in the address
+  // bar or history: keep only the file ID.
+  if (location.search) {
+    history.replaceState(null, '', pending ? `${location.pathname}?file=${encodeURIComponent(pending.id)}` : location.pathname);
+  }
+  if (pending) {
+    // Suggest the account Drive opened the file from.
+    if (pending.userId) loginHint = pending.userId;
     showNotice('Sign in to Google to open this file.', 'info', {
       label: 'Sign in',
-      run: () => getToken().then(() => openDriveFile(pendingId), (err) => showNotice(err.message, 'error')),
+      run: () => getToken().then(() => openDriveFile(pending.id), (err) => showNotice(err.message, 'error')),
     });
   }
 }

@@ -40,7 +40,7 @@ All of this is in the [Google Cloud console](https://console.cloud.google.com/).
 4. **Create an OAuth client** under *Credentials → Create credentials → OAuth client ID*:
    - Application type: **Web application**.
    - Authorized JavaScript origins: `https://odedfos.github.io`. Add `http://localhost:8000` too if you want to try it locally.
-   - No redirect URIs are needed.
+   - Authorized redirect URIs: none are needed for the viewer itself. If you set up "Open with" (below), add `https://odedfos.github.io/drive-safe-viewer-for-web/index.html`.
 5. **Create an API key** under *Credentials → Create credentials → API key*, then edit it:
    - Application restrictions: **Websites**, `https://odedfos.github.io/*` (plus `http://localhost:8000/*` for local use).
      Use the site's origin, not the full path: browsers send Google only the origin, so a path pattern makes the picker report "The API developer key is invalid".
@@ -64,6 +64,7 @@ You can add the viewer to Drive's right-click **Open with** menu.
    - Default MIME types: `text/html`, `text/markdown`, `text/x-markdown`
    - Default file extensions: `html`, `htm`, `md`, `markdown`
    - Leave "Creating files" and "Importing" off, then save.
+   - Add the Open URL to the OAuth client's **Authorized redirect URIs** too (*Credentials → your OAuth client*). Drive signs you in before handing the file over, and without it you get `redirect_uri_mismatch`.
 2. **Add the install permission to the consent screen.** Under *Google Auth Platform → Data access*, add `https://www.googleapis.com/auth/drive.install`. It only lets the app list itself in Drive's menus. It grants no access to files.
 3. **Install it for your account.** On the viewer, click **Add to Drive's "Open with" menu** at the bottom and approve. Each person who wants the menu entry does this once.
 4. In Drive, right-click an HTML or Markdown file and choose **Open with → Drive Safe Viewer**. The viewer opens and asks you to sign in, then shows the file. Reload Drive if the entry isn't there yet.
