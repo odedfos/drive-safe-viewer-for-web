@@ -142,7 +142,7 @@ function onTokenError(err) {
   const msg = err && err.type === 'popup_closed' ? 'Sign-in was cancelled.'
     : err && err.type === 'popup_failed_to_open' ? 'The sign-in pop-up was blocked. Allow pop-ups for this site and try again.'
     : 'Sign-in failed.';
-  waiters.forEach((w) => w.reject(new Error(msg)));
+  waiters.forEach((w) => w.reject(Object.assign(new Error(msg), { type: err && err.type })));
 }
 
 /**
@@ -154,8 +154,12 @@ function getToken() {
   if (!tokenClient) return Promise.reject(new Error('Google sign-in is still loading. Try again in a moment.'));
   return new Promise((resolve, reject) => {
     tokenWaiters.push({ resolve, reject });
+    // A click always (re)opens the pop-up, even if an earlier no-click attempt
+    // is still pending; otherwise one request serves everyone waiting.
     // prompt '' = ask only if you haven't approved yet; otherwise the pop-up closes by itself.
-    if (tokenWaiters.length === 1) tokenClient.requestAccessToken(loginHint ? { prompt: '', hint: loginHint } : { prompt: '' });
+    if (tokenWaiters.length === 1 || navigator.userActivation?.isActive) {
+      tokenClient.requestAccessToken(loginHint ? { prompt: '', hint: loginHint } : { prompt: '' });
+    }
   });
 }
 
@@ -177,15 +181,39 @@ function addToDrive() {
   }, (err) => showNotice(err.message, 'error'));
 }
 
-function offerOpen(fileId) {
-  // Browsers only open the sign-in pop-up from a click. The pop-up hands the
-  // token to this page by message, so it never appears in a URL or in your
-  // browser history. (A no-click redirect would leave it in history.)
-  showNotice('This file was opened from Google Drive.', 'info', {
-    label: 'Open file',
-    primary: true,
-    run: () => getToken().then(() => openDriveFile(fileId), (err) => showNotice(err.message, 'error')),
-  });
+/**
+ * A file arrived from Drive. Sign-in always goes through Google's pop-up,
+ * which hands the token over by message, so it never appears in a URL or
+ * in your browser history. (A no-click redirect would leave it in history.)
+ *
+ * First try the pop-up straight away: if you've allowed pop-ups for this
+ * site, the file opens with no click. If the browser blocks it, show a
+ * button: a click is always allowed to open a pop-up.
+ */
+function openFromDrive(fileId) {
+  showNotice('Opening the file from Google Drive…');
+  let settled = false;
+  getToken().then(
+    () => { settled = true; openDriveFile(fileId); },
+    (err) => { settled = true; offerOpen(fileId, err.type === 'popup_failed_to_open'); },
+  );
+  // If the browser neither opens nor reports a blocked pop-up, don't leave
+  // you waiting: offer the button anyway.
+  setTimeout(() => { if (!settled) offerOpen(fileId, false); }, 4000);
+}
+
+function offerOpen(fileId, popupWasBlocked) {
+  showNotice(
+    popupWasBlocked
+      ? 'This file was opened from Google Drive. Tip: allow pop-ups for this site in your browser, and next time it opens without this click.'
+      : 'This file was opened from Google Drive.',
+    'info',
+    {
+      label: 'Open file',
+      primary: true,
+      run: () => getToken().then(() => openDriveFile(fileId), (err) => showNotice(err.message, 'error')),
+    },
+  );
 }
 
 function signOut() {
@@ -486,8 +514,7 @@ if (!driveConfigured) {
   if (pending) {
     // Suggest the account Drive opened the file from.
     if (pending.userId) loginHint = pending.userId;
-    // Offer the button once sign-in is ready, so the click can open the pop-up.
-    googleLoaded.then(() => offerOpen(pending.id), () => {});
+    googleLoaded.then(() => openFromDrive(pending.id), () => {});
   }
 }
 

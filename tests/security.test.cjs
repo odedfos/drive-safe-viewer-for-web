@@ -237,7 +237,7 @@ const FILE_ID = '1AbCdEfGhIjKlMnOpQrStUv';
  * Stand in for Google: the sign-in library (its pop-up hands back a token),
  * the Picker loader and the Drive API. Records what the app asked for.
  */
-async function mockGoogle(page) {
+async function mockGoogle(page, { popupsAllowed = false } = {}) {
   const calls = { tokenRequests: [], drive: [], navigations: [] };
   await page.exposeFunction('__recordTokenRequest', (o) => { calls.tokenRequests.push(o); });
   page.on('framenavigated', (f) => { if (f === page.mainFrame()) calls.navigations.push(f.url()); });
@@ -245,7 +245,13 @@ async function mockGoogle(page) {
     contentType: 'text/javascript',
     body: `window.google = { accounts: { oauth2: {
       initTokenClient: (cfg) => ({ requestAccessToken(o) {
-        window.__recordTokenRequest({ scope: cfg.scope, ...(o || {}) });
+        // Like a browser: without a click, the pop-up is blocked unless pop-ups are allowed.
+        const clicked = navigator.userActivation.isActive;
+        window.__recordTokenRequest({ scope: cfg.scope, ...(o || {}), clicked });
+        if (!clicked && !${popupsAllowed}) {
+          setTimeout(() => cfg.error_callback({ type: 'popup_failed_to_open' }), 10);
+          return;
+        }
         setTimeout(() => cfg.callback({ access_token: 'TEST-TOKEN', expires_in: 3599, scope: cfg.scope }), 10);
       } }),
       hasGrantedAllScopes: (resp, s) => resp.scope.split(' ').includes(s),
@@ -279,26 +285,40 @@ function openWithUrl(extra = '') {
   return `${baseUrl}/with-drive/index.html?state=${encodeURIComponent(state)}&code=4/ONE-TIME-CODE${extra}`;
 }
 
-test('"Open with" from Drive: one click, pop-up sign-in, file opens', async () => {
+test('"Open with" from Drive opens the file with no click when pop-ups are allowed', async () => {
+  const page = await browser.newPage();
+  const calls = await mockGoogle(page, { popupsAllowed: true });
+  await page.goto(openWithUrl());
+  await fileFrame(page).locator('h1', { hasText: 'Hello from Drive' }).waitFor();
+
+  assert.deepEqual(calls.tokenRequests, [{ scope: DRIVE_SCOPE, prompt: '', hint: '1122334455', clicked: false }]);
+  assert.ok(calls.drive.every((c) => c.auth === 'Bearer TEST-TOKEN'));
+  assert.ok(calls.navigations.every((u) => !/token|UNEXPECTED/i.test(u)), calls.navigations.join('\n'));
+  assert.equal(page.url(), `${baseUrl}/with-drive/index.html?file=${FILE_ID}`);
+  await page.close();
+});
+
+test('"Open with" from Drive falls back to one click when the pop-up is blocked', async () => {
   const page = await browser.newPage();
   const calls = await mockGoogle(page);
   await page.goto(openWithUrl());
 
   const open = page.locator('#notice button', { hasText: 'Open file' });
   await open.waitFor();
-  // Drive's one-time code is gone from the address bar before anything else.
+  assert.match(await page.textContent('#notice'), /allow pop-ups/);
+  // Drive's one-time code is gone from the address bar.
   assert.equal(page.url(), `${baseUrl}/with-drive/index.html?file=${FILE_ID}`);
-  assert.equal(calls.drive.length, 0, 'nothing is fetched before you click');
+  assert.equal(calls.drive.length, 0, 'nothing is fetched without a token');
 
   await open.click();
   await fileFrame(page).locator('h1', { hasText: 'Hello from Drive' }).waitFor();
 
-  assert.deepEqual(calls.tokenRequests, [{ scope: DRIVE_SCOPE, prompt: '', hint: '1122334455' }]);
+  assert.deepEqual(calls.tokenRequests.map((r) => r.clicked), [false, true]);
+  assert.ok(calls.tokenRequests.every((r) => r.scope === DRIVE_SCOPE && r.prompt === '' && r.hint === '1122334455'));
   assert.ok(calls.drive.length >= 2);
   assert.ok(calls.drive.every((c) => c.auth === 'Bearer TEST-TOKEN'));
   // The token never appears in any address the tab visited, so it can't reach history.
   assert.ok(calls.navigations.every((u) => !/token|UNEXPECTED/i.test(u)), calls.navigations.join('\n'));
-  assert.equal(page.url(), `${baseUrl}/with-drive/index.html?file=${FILE_ID}`);
   await page.close();
 });
 
@@ -328,7 +348,7 @@ test('Open from Drive asks only for drive.file, without forcing the account pick
   });
   await page.click('#open-drive');
   await page.waitForTimeout(300);
-  assert.deepEqual(calls.tokenRequests, [{ scope: DRIVE_SCOPE, prompt: '' }]);
+  assert.deepEqual(calls.tokenRequests, [{ scope: DRIVE_SCOPE, prompt: '', clicked: true }]);
   assert.ok(await page.evaluate(() => window.__pickerOpened.length > 0), 'picker was opened with the token');
   await page.close();
 });

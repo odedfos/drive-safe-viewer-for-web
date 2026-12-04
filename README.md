@@ -67,7 +67,7 @@ You can add the viewer to Drive's right-click **Open with** menu.
    - Add the Open URL to the OAuth client's **Authorized redirect URIs** too (*Credentials → your OAuth client*). Drive signs you in before handing the file over, and without it you get `redirect_uri_mismatch`.
 2. **Add the install permission to the consent screen.** Under *Google Auth Platform → Data access*, add `https://www.googleapis.com/auth/drive.install`. It only lets the app list itself in Drive's menus. It grants no access to files.
 3. **Install it for your account.** On the viewer, click **Add to Drive's "Open with" menu** at the bottom and approve. Each person who wants the menu entry does this once.
-4. In Drive, right-click an HTML or Markdown file and choose **Open with → Drive Safe Viewer**. The viewer opens and asks you to sign in, then shows the file. Reload Drive if the entry isn't there yet.
+4. In Drive, right-click an HTML or Markdown file and choose **Open with → Drive Safe Viewer**. Reload Drive if the entry isn't there yet. The first time, click **Open file**. To skip that click from then on, allow pop-ups for the site: click the blocked-pop-up icon in the address bar and choose *Always allow*. Sign-in uses Google's pop-up so the token never appears in a URL or your browser history.
 
 Files opened this way are covered by `drive.file` too, so the app still sees only what you open with it.
 
