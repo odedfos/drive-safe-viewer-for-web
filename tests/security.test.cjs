@@ -234,34 +234,38 @@ const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const FILE_ID = '1AbCdEfGhIjKlMnOpQrStUv';
 
 /**
- * Stand in for Google: sign-in scripts, the OAuth endpoint and the Drive API.
- * `authorize(params)` returns the fragment Google would send back.
+ * Stand in for Google: the sign-in library (its pop-up hands back a token),
+ * the Picker loader and the Drive API. Records what the app asked for.
  */
-async function mockGoogle(page, authorize) {
-  const calls = { auth: [], drive: [] };
+async function mockGoogle(page) {
+  const calls = { tokenRequests: [], drive: [], navigations: [] };
+  await page.exposeFunction('__recordTokenRequest', (o) => { calls.tokenRequests.push(o); });
+  page.on('framenavigated', (f) => { if (f === page.mainFrame()) calls.navigations.push(f.url()); });
   await page.route('https://accounts.google.com/gsi/client', (r) => r.fulfill({
     contentType: 'text/javascript',
-    body: 'window.google = Object.assign(window.google || {}, { accounts: { oauth2: { initTokenClient: () => ({ requestAccessToken() {} }), hasGrantedAllScopes: () => true, revoke() {} } } });',
+    body: `window.google = { accounts: { oauth2: {
+      initTokenClient: (cfg) => ({ requestAccessToken(o) {
+        window.__recordTokenRequest({ scope: cfg.scope, ...(o || {}) });
+        setTimeout(() => cfg.callback({ access_token: 'TEST-TOKEN', expires_in: 3599, scope: cfg.scope }), 10);
+      } }),
+      hasGrantedAllScopes: (resp, s) => resp.scope.split(' ').includes(s),
+      revoke() {},
+    } } };`,
   }));
   await page.route('https://apis.google.com/js/api.js', (r) => r.fulfill({
     contentType: 'text/javascript',
     body: 'window.gapi = { load: (name, o) => o.callback() };',
   }));
-  await page.route('https://accounts.google.com/o/oauth2/v2/auth?*', (r) => {
-    const params = Object.fromEntries(new URL(r.request().url()).searchParams);
-    calls.auth.push(params);
-    return r.fulfill({ status: 302, headers: { location: `${params.redirect_uri}#${authorize(params)}` } });
+  await page.route('https://accounts.google.com/o/oauth2/**', (r) => {
+    calls.navigations.push(`UNEXPECTED ${r.request().url()}`);
+    return r.abort();
   });
   await page.route('https://www.googleapis.com/drive/v3/files/**', (r) => {
     const req = r.request();
-    const cors = {
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Headers': 'Authorization',
-    };
+    const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Authorization' };
     if (req.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors });
     calls.drive.push({ url: req.url(), auth: req.headers().authorization });
-    const url = new URL(req.url());
-    if (url.searchParams.get('alt') === 'media') {
+    if (new URL(req.url()).searchParams.get('alt') === 'media') {
       return r.fulfill({ headers: cors, contentType: 'text/markdown', body: '# Hello from Drive\n' });
     }
     return r.fulfill({ headers: cors, contentType: 'application/json',
@@ -270,55 +274,61 @@ async function mockGoogle(page, authorize) {
   return calls;
 }
 
-function openWithUrl() {
+function openWithUrl(extra = '') {
   const state = JSON.stringify({ ids: [FILE_ID], action: 'open', userId: '1122334455' });
-  return `${baseUrl}/with-drive/index.html?state=${encodeURIComponent(state)}&code=4/ONE-TIME-CODE`;
+  return `${baseUrl}/with-drive/index.html?state=${encodeURIComponent(state)}&code=4/ONE-TIME-CODE${extra}`;
 }
 
-test('"Open with" from Drive signs in without a click and opens the file', async () => {
+test('"Open with" from Drive: one click, pop-up sign-in, file opens', async () => {
   const page = await browser.newPage();
-  const calls = await mockGoogle(page, (p) =>
-    `access_token=TEST-TOKEN&token_type=Bearer&expires_in=3599&scope=${encodeURIComponent(DRIVE_SCOPE)}&state=${p.state}`);
+  const calls = await mockGoogle(page);
   await page.goto(openWithUrl());
+
+  const open = page.locator('#notice button', { hasText: 'Open file' });
+  await open.waitFor();
+  // Drive's one-time code is gone from the address bar before anything else.
+  assert.equal(page.url(), `${baseUrl}/with-drive/index.html?file=${FILE_ID}`);
+  assert.equal(calls.drive.length, 0, 'nothing is fetched before you click');
+
+  await open.click();
   await fileFrame(page).locator('h1', { hasText: 'Hello from Drive' }).waitFor();
 
-  assert.equal(calls.auth.length, 1);
-  const auth = calls.auth[0];
-  assert.equal(auth.prompt, 'none');
-  assert.equal(auth.response_type, 'token');
-  assert.equal(auth.scope, DRIVE_SCOPE, 'only drive.file is requested');
-  assert.equal(auth.login_hint, '1122334455');
-  assert.equal(auth.redirect_uri, `${baseUrl}/with-drive/index.html`);
-  assert.match(auth.state, /^[0-9a-f-]{36}$/);
-
+  assert.deepEqual(calls.tokenRequests, [{ scope: DRIVE_SCOPE, prompt: '', hint: '1122334455' }]);
   assert.ok(calls.drive.length >= 2);
   assert.ok(calls.drive.every((c) => c.auth === 'Bearer TEST-TOKEN'));
-  // Neither Drive's code nor the token is left in the address bar.
-  assert.equal(page.url(), `${baseUrl}/with-drive/index.html?file=${FILE_ID}`);
-  assert.equal(await page.evaluate(() => sessionStorage.length), 0);
-  await page.close();
-});
-
-test('"Open with" falls back to a Sign in button when Google needs you', async () => {
-  const page = await browser.newPage();
-  const calls = await mockGoogle(page, (p) => `error=interaction_required&state=${p.state}`);
-  await page.goto(openWithUrl());
-  await page.locator('#notice button', { hasText: 'Sign in' }).waitFor();
-  await page.waitForTimeout(500);
-  assert.equal(calls.auth.length, 1, 'no redirect loop');
-  assert.equal(calls.drive.length, 0);
+  // The token never appears in any address the tab visited, so it can't reach history.
+  assert.ok(calls.navigations.every((u) => !/token|UNEXPECTED/i.test(u)), calls.navigations.join('\n'));
   assert.equal(page.url(), `${baseUrl}/with-drive/index.html?file=${FILE_ID}`);
   await page.close();
 });
 
-test('a token the page did not ask for is ignored', async () => {
+test('a token put in the address bar is ignored and removed', async () => {
   const page = await browser.newPage();
-  const calls = await mockGoogle(page, () =>
-    `access_token=INJECTED&expires_in=3599&scope=${encodeURIComponent(DRIVE_SCOPE)}&state=not-the-nonce`);
-  await page.goto(openWithUrl());
-  await page.locator('#notice button', { hasText: 'Sign in' }).waitFor();
+  const calls = await mockGoogle(page);
+  await page.goto(openWithUrl() + `#access_token=INJECTED&scope=${encodeURIComponent(DRIVE_SCOPE)}`);
+  await page.locator('#notice button', { hasText: 'Open file' }).waitFor();
+  await page.waitForTimeout(300);
   assert.equal(calls.drive.length, 0, 'the injected token was never used');
   assert.equal(await page.isVisible('#sign-out'), false);
-  assert.doesNotMatch(page.url(), /INJECTED/);
+  assert.equal(page.url(), `${baseUrl}/with-drive/index.html?file=${FILE_ID}`);
+  await page.close();
+});
+
+test('Open from Drive asks only for drive.file, without forcing the account picker', async () => {
+  const page = await browser.newPage();
+  const calls = await mockGoogle(page);
+  await page.addInitScript(() => {
+    // The Picker itself isn't mocked; stop at its builder.
+    Object.defineProperty(window, '__pickerOpened', { value: [], writable: false });
+  });
+  await page.goto(`${baseUrl}/with-drive/index.html`);
+  await page.waitForFunction(() => window.google && window.google.accounts);
+  await page.evaluate(() => {
+    window.google.picker = new Proxy({}, { get: () => { window.__pickerOpened.push(1); throw new Error('picker stub'); } });
+  });
+  await page.click('#open-drive');
+  await page.waitForTimeout(300);
+  assert.deepEqual(calls.tokenRequests, [{ scope: DRIVE_SCOPE, prompt: '' }]);
+  assert.ok(await page.evaluate(() => window.__pickerOpened.length > 0), 'picker was opened with the token');
   await page.close();
 });
