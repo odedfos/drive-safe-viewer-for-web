@@ -7,13 +7,13 @@
 export const CONFIG = Object.freeze({
   // OAuth 2.0 client ID, type "Web application", e.g.
   // "1234567890-abc123.apps.googleusercontent.com"
-  clientId: '',
+  clientId: '250023993100-rg8a9age14c5rrluurg4pofpkt1fcsa6.apps.googleusercontent.com',
 
   // Browser API key, restricted to the Google Picker API and to your site's
   // HTTP referrer, e.g. "AIzaSy..."
-  apiKey: '',
+  apiKey: 'AIzaSyB0xfYJErDJv8rEWTmM1efJK18HQPNJM3Y',
 
   // Google Cloud project *number* (not the project ID), e.g. "1234567890".
   // The Picker needs it to grant this app access to the files you pick.
-  appId: '',
+  appId: '250023993100',
 });
